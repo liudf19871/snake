@@ -217,7 +217,7 @@ body {
 
   // ----- state -----
   let snake       = [];
-  let food        = null;
+  let foods       = { red: null, gold: null, blue: null, purple: null };
   let direction   = 'right';
   let score       = 0;
   let best        = parseInt(localStorage.getItem('snake_best') || '0', 10);
@@ -237,16 +237,37 @@ body {
 
   function randInt(max) { return Math.floor(Math.random() * max); }
 
-  function spawnFood() {
+  function spawnFoods() {
     const occupied = new Set(snake.map(c => `${c.x},${c.y}`));
-    const free = [];
-    for (let y = 0; y < GRID_SIZE; y++) {
-      for (let x = 0; x < GRID_SIZE; x++) {
-        if (!occupied.has(`${x},${y}`)) free.push({x, y});
-      }
+    for (const key of Object.keys(foods)) {
+      if (foods[key]) occupied.add(`${foods[key].x},${foods[key].y}`);
     }
-    if (free.length === 0) return null;
-    return free[randInt(free.length)];
+
+    function randomFree() {
+      const free = [];
+      for (let y = 0; y < GRID_SIZE; y++) {
+        for (let x = 0; x < GRID_SIZE; x++) {
+          if (!occupied.has(`${x},${y}`)) free.push({x, y});
+        }
+      }
+      if (free.length === 0) return null;
+      const idx = Math.floor(Math.random() * free.length);
+      const cell = free[idx];
+      occupied.add(`${cell.x},${cell.y}`);
+      return cell;
+    }
+
+    if (!foods.red)   foods.red   = randomFree();
+    if (!foods.gold)  foods.gold  = randomFree();
+
+    if (effects.blueEatCounter >= 5 && !foods.blue) {
+      foods.blue = randomFree();
+      effects.blueEatCounter = 0;
+    }
+    if (effects.purpleEatCounter >= 3 && !foods.purple) {
+      foods.purple = randomFree();
+      effects.purpleEatCounter = 0;
+    }
   }
 
   function resetGame() {
@@ -267,7 +288,11 @@ body {
     running   = true;
     overlay.classList.remove('show');
     scoreEl.textContent = '0';
-    food = spawnFood();
+    foods = { red: null, gold: null, blue: null, purple: null };
+    effects.blueEatCounter = 0;
+    effects.purpleEatCounter = 0;
+    effects.goldTimer = 0;
+    spawnFoods();
     draw();
     startLoop();
   }
@@ -284,6 +309,12 @@ body {
       direction = dirQueue.shift();
     }
 
+    effects.goldTimer += TICK_MS;
+    if (effects.goldTimer >= 8000 && foods.gold) {
+      foods.gold = null;
+      effects.goldTimer = 0;
+    }
+
     const head = snake[0];
     let nh = {x: head.x, y: head.y};
     switch (direction) {
@@ -298,8 +329,8 @@ body {
       return;
     }
 
-    const willEat = food && nh.x === food.x && nh.y === food.y;
-    const bodyCheck = willEat ? snake : snake.slice(0, -1);
+    const eatenKey = Object.keys(foods).find(k => foods[k] && nh.x === foods[k].x && nh.y === foods[k].y);
+    const bodyCheck = eatenKey ? snake : snake.slice(0, -1);
     if (bodyCheck.some(c => c.x === nh.x && c.y === nh.y)) {
       endGame();
       return;
@@ -307,10 +338,10 @@ body {
 
     snake.unshift(nh);
 
-    if (willEat) {
+    if (eatenKey) {
       score++;
       scoreEl.textContent = score;
-      food = spawnFood();
+      foods[eatenKey] = null;
       if (score > best) {
         best = score;
         bestEl.textContent = best;
@@ -321,6 +352,7 @@ body {
     }
 
     draw();
+    spawnFoods();
   }
 
   function endGame() {
@@ -346,14 +378,17 @@ body {
       ctx.moveTo(0, p); ctx.lineTo(480, p); ctx.stroke();
     }
 
-    // food
-    if (food) {
-      ctx.fillStyle = '#ef5350';
-      ctx.shadowColor = '#ef5350';
+    // foods
+    for (const key of Object.keys(foods)) {
+      const f = foods[key];
+      if (!f) continue;
+      const cfg = FOOD_CONFIGS[key];
+      ctx.fillStyle = cfg.color;
+      ctx.shadowColor = cfg.glow || cfg.color;
       ctx.shadowBlur = 10;
       ctx.beginPath();
-      const cx = food.x * CELL_SIZE + CELL_SIZE / 2;
-      const cy = food.y * CELL_SIZE + CELL_SIZE / 2;
+      const cx = f.x * CELL_SIZE + CELL_SIZE / 2;
+      const cy = f.y * CELL_SIZE + CELL_SIZE / 2;
       const r  = CELL_SIZE / 2 - 3;
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.fill();
