@@ -201,6 +201,13 @@ body {
   const CELL_SIZE  = 24;       // 480 / 20
   const TICK_MS    = 150;
 
+  const FOOD_CONFIGS = {
+    red:    { score: 1,  color: '#ef5350', glow: '#ef5350', label: '+1'    },
+    gold:   { score: 3,  color: '#ffd54f', glow: '#ffd54f', label: '+3'    },
+    blue:   { score: 0,  color: '#4fc3f7', glow: null,      label: '+0'    },
+    purple: { score: 2,  color: '#ce93d8', glow: '#ce93d8', label: '🛡️'  },
+  };
+
   const canvas  = document.getElementById('game-canvas');
   const ctx     = canvas.getContext('2d');
   const scoreEl = document.getElementById('score');
@@ -209,15 +216,22 @@ body {
   const overlayScore = document.getElementById('overlay-score');
 
   // ----- state -----
-  let snake     = [];
-  let food      = null;
-  let direction = 'right';
-  let nextDir   = 'right';
-  let score     = 0;
-  let best      = parseInt(localStorage.getItem('snake_best') || '0', 10);
-  let running   = false;
-  let gameOver  = false;
-  let timer     = null;
+  let snake       = [];
+  let food        = null;
+  let direction   = 'right';
+  let score       = 0;
+  let best        = parseInt(localStorage.getItem('snake_best') || '0', 10);
+  let running     = false;
+  let gameOver    = false;
+  let timer       = null;
+  let effects     = {
+    wallPassCount: 0,
+    goldTimer: 0,
+    blueEatCounter: 0,
+    purpleEatCounter: 0,
+  };
+  let floatingTexts = [];
+  let dirQueue      = [];
 
   bestEl.textContent = best;
 
@@ -244,8 +258,11 @@ body {
       {x: mid - 2, y: mid},
     ];
     direction = 'right';
-    nextDir   = 'right';
     score     = 0;
+    effects   = { wallPassCount: 0, goldTimer: 0, blueEatCounter: 0, purpleEatCounter: 0 };
+    floatingTexts = [];
+    dirQueue      = [];
+    document.getElementById('wallpass-badge').classList.remove('active');
     gameOver  = false;
     running   = true;
     overlay.classList.remove('show');
@@ -263,7 +280,9 @@ body {
   function tick() {
     if (!running || gameOver) return;
 
-    direction = nextDir;
+    if (dirQueue.length > 0) {
+      direction = dirQueue.shift();
+    }
 
     const head = snake[0];
     let nh = {x: head.x, y: head.y};
@@ -379,25 +398,27 @@ body {
     }
   }
 
-  function setDirection(newDir) {
+  function pushDirection(dir) {
     const opposites = { up: 'down', down: 'up', left: 'right', right: 'left' };
-    if (newDir !== opposites[direction]) {
-      nextDir = newDir;
-    }
+    if (dirQueue.length === 0 && dir === opposites[direction]) return;
+    if (dirQueue.length > 0 && dir === opposites[dirQueue[dirQueue.length - 1]]) return;
+    if (dirQueue.length >= 3) dirQueue.shift();
+    dirQueue.push(dir);
   }
 
   document.addEventListener('keydown', (e) => {
     if (!running) return;
     const k = e.key;
-    if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','w','a','s','d','W','A','S','D'].includes(k)) {
-      e.preventDefault();
-    }
+    let dir = null;
     switch (k) {
-      case 'ArrowUp':    case 'w': case 'W': setDirection('up');    break;
-      case 'ArrowDown':  case 's': case 'S': setDirection('down');  break;
-      case 'ArrowLeft':  case 'a': case 'A': setDirection('left');  break;
-      case 'ArrowRight': case 'd': case 'D': setDirection('right'); break;
+      case 'ArrowUp':    case 'w': case 'W': dir = 'up';    break;
+      case 'ArrowDown':  case 's': case 'S': dir = 'down';  break;
+      case 'ArrowLeft':  case 'a': case 'A': dir = 'left';  break;
+      case 'ArrowRight': case 'd': case 'D': dir = 'right'; break;
     }
+    if (!dir) return;
+    e.preventDefault();
+    pushDirection(dir);
   });
 
   let touchStart = null;
@@ -412,9 +433,9 @@ body {
     const dy = t.clientY - touchStart.y;
     if (Math.max(Math.abs(dx), Math.abs(dy)) < 15) return;
     if (Math.abs(dx) > Math.abs(dy)) {
-      setDirection(dx > 0 ? 'right' : 'left');
+      pushDirection(dx > 0 ? 'right' : 'left');
     } else {
-      setDirection(dy > 0 ? 'down' : 'up');
+      pushDirection(dy > 0 ? 'down' : 'up');
     }
     touchStart = null;
   });
