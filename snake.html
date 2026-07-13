@@ -154,9 +154,23 @@ body {
 .canvas-wrap {
   position: relative;
   width: 480px;
-  height: 480px;
+ height: 480px;
 }
 
+.badge-wallpass {
+  display: none;
+  font-size: 13px;
+  color: #ce93d8;
+  background: rgba(206, 147, 216, 0.12);
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-weight: 500;
+  letter-spacing: 0.3px;
+}
+.badge-wallpass.active {
+  display: inline-block;
+}
+ 
 @media (max-width: 540px) {
   .game-wrapper { padding: 16px; border-radius: 12px; }
   #game-canvas, .canvas-wrap { width: calc(100vw - 48px); height: calc(100vw - 48px); }
@@ -174,6 +188,7 @@ body {
       <span style="color:#5f6368;margin:0 4px;">|</span>
       <span class="score-label">最高</span>
       <span class="best-score" id="best-score">0</span>
+      <span class="badge-wallpass" id="wallpass-badge">🛡️ 穿墙</span>
     </div>
   </div>
 
@@ -270,6 +285,36 @@ body {
     }
   }
 
+  function eatFood(type) {
+    const config = FOOD_CONFIGS[type];
+    score += config.score;
+    scoreEl.textContent = score;
+    if (score > best) {
+      best = score;
+      bestEl.textContent = best;
+      localStorage.setItem('snake_best', String(best));
+    }
+    if (type === 'blue') {
+      const half = Math.max(1, Math.floor(snake.length / 2));
+      snake.splice(half);
+    } else if (type === 'purple') {
+      effects.wallPassCount = 1;
+      document.getElementById('wallpass-badge').classList.add('active');
+    }
+    floatingTexts.push({
+      text: config.label,
+      x: foods[type].x * CELL_SIZE + CELL_SIZE / 2,
+      y: foods[type].y * CELL_SIZE,
+      alpha: 1,
+      vy: -1.5,
+    });
+    if (type === 'red') {
+      effects.blueEatCounter++;
+      effects.purpleEatCounter++;
+    }
+    foods[type] = null;
+  }
+
   function resetGame() {
     if (timer) { clearInterval(timer); timer = null; }
     const mid = Math.floor(GRID_SIZE / 2);
@@ -325,8 +370,17 @@ body {
     }
 
     if (nh.x < 0 || nh.x >= GRID_SIZE || nh.y < 0 || nh.y >= GRID_SIZE) {
-      endGame();
-      return;
+      if (effects.wallPassCount > 0) {
+        effects.wallPassCount--;
+        if (effects.wallPassCount === 0) document.getElementById('wallpass-badge').classList.remove('active');
+        if (nh.x < 0) nh.x = GRID_SIZE - 1;
+        else if (nh.x >= GRID_SIZE) nh.x = 0;
+        else if (nh.y < 0) nh.y = GRID_SIZE - 1;
+        else if (nh.y >= GRID_SIZE) nh.y = 0;
+      } else {
+        endGame();
+        return;
+      }
     }
 
     const eatenKey = Object.keys(foods).find(k => foods[k] && nh.x === foods[k].x && nh.y === foods[k].y);
@@ -339,20 +393,13 @@ body {
     snake.unshift(nh);
 
     if (eatenKey) {
-      score++;
-      scoreEl.textContent = score;
-      foods[eatenKey] = null;
-      if (score > best) {
-        best = score;
-        bestEl.textContent = best;
-        localStorage.setItem('snake_best', String(best));
-      }
+      eatFood(eatenKey);
     } else {
       snake.pop();
     }
 
-    draw();
     spawnFoods();
+    draw();
   }
 
   function endGame() {
@@ -379,19 +426,60 @@ body {
     }
 
     // foods
-    for (const key of Object.keys(foods)) {
-      const f = foods[key];
+    for (const [type, f] of Object.entries(foods)) {
       if (!f) continue;
-      const cfg = FOOD_CONFIGS[key];
-      ctx.fillStyle = cfg.color;
-      ctx.shadowColor = cfg.glow || cfg.color;
-      ctx.shadowBlur = 10;
-      ctx.beginPath();
+ 
+      if (type === 'gold' && effects.goldTimer >= 6000) {
+        const blink = Math.floor(effects.goldTimer / TICK_MS) % 2 === 0;
+        if (blink) continue;
+      }
+ 
+      const cfg = FOOD_CONFIGS[type];
       const cx = f.x * CELL_SIZE + CELL_SIZE / 2;
       const cy = f.y * CELL_SIZE + CELL_SIZE / 2;
-      const r  = CELL_SIZE / 2 - 3;
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fill();
+ 
+      if (cfg.glow) {
+        ctx.shadowColor = cfg.glow;
+        ctx.shadowBlur = type === 'gold' ? 8 + Math.sin(Date.now() / 300) * 3 : 10;
+      } else {
+        ctx.shadowBlur = 0;
+      }
+ 
+      if (type === 'blue') {
+        ctx.fillStyle = cfg.color;
+        ctx.beginPath();
+        const s = CELL_SIZE / 2 - 4;
+        ctx.moveTo(cx, cy - s);
+        ctx.lineTo(cx + s, cy);
+        ctx.lineTo(cx, cy + s);
+        ctx.lineTo(cx - s, cy);
+        ctx.closePath();
+        ctx.fill();
+      } else if (type === 'gold') {
+        ctx.fillStyle = cfg.color;
+        ctx.beginPath();
+        ctx.arc(cx, cy, CELL_SIZE / 2 - 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff8e1';
+        ctx.font = '11px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('★', cx, cy + 1);
+      } else if (type === 'purple') {
+        ctx.fillStyle = 'rgba(206, 147, 216, 0.25)';
+        ctx.beginPath();
+        ctx.arc(cx, cy, CELL_SIZE / 2 - 1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = cfg.color;
+        ctx.beginPath();
+        ctx.arc(cx, cy, CELL_SIZE / 2 - 4, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = cfg.color;
+        ctx.beginPath();
+        ctx.arc(cx, cy, CELL_SIZE / 2 - 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.shadowBlur = 0;
     }
 
@@ -429,8 +517,30 @@ body {
         ctx.fillStyle = '#111';
         ctx.beginPath(); ctx.arc(e1x, e1y, 1.5, 0, Math.PI*2); ctx.fill();
         ctx.beginPath(); ctx.arc(e2x, e2y, 1.5, 0, Math.PI*2); ctx.fill();
+        if (effects.wallPassCount > 0) {
+          ctx.strokeStyle = '#ce93d8';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.roundRect(x + pad - 1, y + pad - 1, CELL_SIZE - pad * 2 + 2, CELL_SIZE - pad * 2 + 2, 6);
+          ctx.stroke();
+        }
       }
     }
+ 
+    // floating texts after eating
+    for (let i = floatingTexts.length - 1; i >= 0; i--) {
+      const ft = floatingTexts[i];
+      ctx.globalAlpha = ft.alpha;
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 14px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(ft.text, ft.x, ft.y);
+      ft.y += ft.vy;
+      ft.alpha -= 0.02;
+      if (ft.alpha <= 0) floatingTexts.splice(i, 1);
+    }
+    ctx.globalAlpha = 1;
   }
 
   function pushDirection(dir) {
